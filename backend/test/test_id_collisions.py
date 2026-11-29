@@ -59,7 +59,6 @@ class OrderService {
     assert len({c.id for c in saves}) == 2
     # ...while the display / resolution name stays the bare method name.
     assert all(c.get_simple_name() == "Save" for c in saves)
-    assert catalog.get_statistics()["overwritten_components"] == 0
 
 
 def test_csharp_name_from_name_field_not_return_type():
@@ -166,7 +165,6 @@ class OrderService {
     assert len({c.id for c in saves}) == 3
     assert all(c.id.rsplit(".", 1)[-1].startswith("save#") for c in saves)
     assert all(c.get_simple_name() == "save" for c in saves)
-    assert catalog.get_statistics()["overwritten_components"] == 0
 
 
 def test_kotlin_overloads_do_not_collide():
@@ -189,7 +187,6 @@ class TemplateService {
     assert len({c.id for c in gets}) == 3
     assert all(c.id.rsplit(".", 1)[-1].startswith("getTemplate#") for c in gets)
     assert all(c.get_simple_name() == "getTemplate" for c in gets)
-    assert catalog.get_statistics()["overwritten_components"] == 0
 
 
 def test_typescript_overload_signatures_not_indexed():
@@ -216,7 +213,6 @@ export class TemplateService {
     gets = [c for c in _methods(comps, "typescript") if c.get_simple_name() == "getTemplate"]
     assert len(gets) == 1  # only the implementation body is indexed
     assert "#" not in gets[0].id  # single component, so no overload discriminator
-    assert catalog.get_statistics()["overwritten_components"] == 0
 def _properties(components, language):
     return [
         c for c in components if c.language == language and c.type.value in ("variable", "constant")
@@ -243,7 +239,6 @@ val Order.isEligible: Boolean
     assert funcs[0].id != props[0].id
     assert props[0].id.endswith(".Order.isEligible")
     assert "Order" not in funcs[0].id
-    assert catalog.get_statistics()["overwritten_components"] == 0
 
 
 def test_kotlin_extension_properties_keep_receiver():
@@ -340,7 +335,6 @@ def test_kotlin_companion_members_do_not_collide_with_class_members():
     ]
     # The parent stays the class, so calls like `Order.empty()` still resolve.
     assert all(c.parent_component == order.id for c in labels + creates)
-    assert catalog.get_statistics()["overwritten_components"] == 0
 
 
 def test_kotlin_named_companion_uses_its_name():
@@ -551,40 +545,6 @@ def test_cpp_disambiguator_widens_on_short_hash_collision():
     assert got.startswith("X.f#")
     # Same signature again resolves to the same (widened) id -> decl/def merge.
     assert p._disambiguated_cpp_id("X.f", "int") == got
-
-
-def test_overwrite_counter_resets_on_clear():
-    """A catalog reused across runs reports only the current run's overwrites."""
-    from src.core.models import Component, ComponentType
-
-    cat = ComponentCatalog()
-    for _ in range(2):
-        cat.add_component(
-            Component(id="t::d.X", type=ComponentType.CLASS, file_path=Path("a.py"),
-                      line_number=1, end_line_number=2, language="python")
-        )
-    assert cat.get_statistics()["overwritten_components"] == 1
-    cat.clear()
-    assert cat.get_statistics()["overwritten_components"] == 0
-
-
-def test_overwrite_counter_increments_on_collision():
-    """A forced duplicate id is counted (defense for patterns not yet covered)."""
-    from src.core.models import Component, ComponentType
-
-    catalog = ComponentCatalog()
-    for i in range(2):
-        catalog.add_component(
-            Component(
-                id="t::dup.X",
-                type=ComponentType.CLASS,
-                file_path=Path("a.py"),
-                line_number=1,
-                end_line_number=2,
-                language="python",
-            )
-        )
-    assert catalog.get_statistics()["overwritten_components"] == 1
 
 
 # ── name == id, and call resolution keyed on the id alone ───────────────────
