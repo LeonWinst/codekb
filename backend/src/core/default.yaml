@@ -230,6 +230,15 @@ authz:
   # Permission cache capacity (entries).
   repo_cache_maxsize: 2000
 
+# MCP tools exposed to coding agents.
+mcp:
+  # Page size for the list_spaces / list_hyperspaces MCP tools. These tools
+  # return one compact page so a large deployment (thousands of spaces) does not
+  # overflow a client's context budget; a caller pages with offset/next_offset.
+  # Callers cannot choose the page size. Raise it for clients with a large
+  # context window, lower it for a tighter budget. Set here (no env override).
+  list_page_size: 100
+
 # LLM settings for every text-generation call. How each workload resolves its
 # settings is described in core/llm_settings.py.
 llm:

@@ -110,7 +110,7 @@ def test_list_spaces_filters_to_readable():
     )
     with stack:
         out = json.loads(_call(query_tools.list_spaces()))
-    assert [s["space_id"] for s in out] == ["s1"]
+    assert [s["space_id"] for s in out["items"]] == ["s1"]
 
 
 def test_list_spaces_expired_token_keeps_public():
@@ -133,7 +133,7 @@ def test_list_spaces_expired_token_keeps_public():
     )
     with stack:
         out = json.loads(_call(query_tools.list_spaces()))
-    assert [s["space_id"] for s in out] == ["pub"]
+    assert [s["space_id"] for s in out["items"]] == ["pub"]
 
 
 # ── hyperspace READ (all members) ──────────────────────────────────────────
