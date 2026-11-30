@@ -6,6 +6,7 @@ from typing import Optional
 from mcp.server.fastmcp import Context
 
 from ...service.codekb_service import CodeKBService
+from ...core.config import get_positive_int
 from ...core.models import SPACE_SEP
 from ...core.prompt_spotlighting import wrap_external, wrap_external_fields
 from .common import (
@@ -233,32 +234,128 @@ def _format_stats(stats: dict) -> str:
 
 # ── space & hyperspace tools ────────────────────────────────────────────
 
+# Page size for the list tools. The full summaries the service
+# returns (21 fields/space) blow past client context budgets at scale — a few
+# thousand spaces serialise to hundreds of thousands of tokens — so the MCP
+# tools return a compact projection one bounded page at a time. The REST route
+# keeps the full shape (the frontend needs it); only this agent-facing layer is
+# trimmed. Full per-item detail is a follow-up get_space_details / get_hyperspace_details call.
+#
+# The page size is set by the server (mcp.list_page_size in default.yaml), not
+# by the caller, so every page is bounded without a separate ceiling.
+
+# Fields kept in the compact list projections. Enough to pick the right item;
+# everything else is one detail call away.
+_SPACE_SUMMARY_FIELDS = ("space_id", "space_name", "status")
+_HYPERSPACE_SUMMARY_FIELDS = (
+    "hyperspace_id",
+    "name",
+    "space_ids",
+    "invalid",
+    "missing_space_ids",
+)
+
+
+def _clamp_offset(offset: int) -> int:
+    """Coerce a client-supplied offset (possibly a string or negative) to >= 0."""
+    try:
+        offset = int(offset)
+    except (TypeError, ValueError):
+        offset = 0
+    return max(0, offset)
+
+
+def _paginate(
+    items: list, offset: int, fields: tuple, sort_key: str, detail_tool: str
+) -> dict:
+    """Sort, slice, and project a list into a stateless pagination envelope.
+
+    Sorting by a stable key makes offset paging reproducible across calls and
+    across containers (there is no server-side cursor): any container recomputes
+    the same ordered list from S3 and returns the same page for a given offset.
+
+    ``has_more`` and ``next_offset`` spell out the continuation so the model does
+    not have to infer "this is partial" or compute the next offset itself. When
+    the page is truncated, ``note`` restates that in prose inside the payload —
+    a model follows an in-result instruction more reliably than a one-shot
+    docstring — naming ``detail_tool`` as the way to get full detail on one item.
+    """
+    limit = get_positive_int("mcp.list_page_size")
+    offset = _clamp_offset(offset)
+    ordered = sorted(items, key=lambda item: item.get(sort_key) or "")
+    window = ordered[offset : offset + limit]
+    projected = [{field: item.get(field) for field in fields} for item in window]
+    total = len(ordered)
+    end = offset + len(projected)
+    has_more = end < total
+    page = {
+        "total": total,
+        "offset": offset,
+        "limit": limit,
+        "returned": len(projected),
+        "has_more": has_more,
+        "next_offset": end if has_more else None,
+        "items": projected,
+    }
+    if has_more:
+        page["note"] = (
+            f"Showing {len(projected)} of {total}. More remain: call this tool "
+            f"again with offset={end} for the next page, or call {detail_tool} for "
+            f"full detail on a specific item."
+        )
+    return page
+
 
 @with_error_handling
-async def list_spaces(ctx: Context = None) -> str:
-    """List all spaces by reading lightweight status.json files from S3.
+async def list_spaces(offset: int = 0, ctx: Context = None) -> str:
+    """List available spaces (compact), one bounded page at a time.
 
-    Use this to get an overview of all available spaces in the system.
-    Returns space_id, status, component_count, languages, and other metadata for each space.
+    Use this to discover which spaces exist and pick the one you need. Returns a
+    compact summary per space — space_id, space_name, status — ordered by
+    space_id. For full metadata (languages, component counts, git info, vector
+    store status), call get_space_details(space_id) for that specific space.
+
+    The response is a JSON object with the page plus continuation fields:
+    {total, offset, limit, returned, has_more, next_offset,
+     items: [{space_id, space_name, status}, ...]}.
+    When has_more is true, call again with offset=next_offset to get the rest.
+
+    Args:
+        offset: Number of spaces to skip from the start of the ordered list (default 0).
     """
     codekb_service = CodeKBService.instance()
     # Off the loop: list_spaces() is an S3 read and filtering runs can_read per space.
     results = await asyncio.to_thread(
         lambda: filter_readable_spaces(ctx, codekb_service.list_spaces())
     )
-    return json.dumps(wrap_external_fields(results), default=str)
+    page = _paginate(
+        results, offset, _SPACE_SUMMARY_FIELDS, "space_id", "get_space_details"
+    )
+    return json.dumps(wrap_external_fields(page), default=str)
 
 
 @with_error_handling
-async def list_hyperspaces() -> str:
-    """List all hyperspaces from S3.
+async def list_hyperspaces(offset: int = 0) -> str:
+    """List available hyperspaces (compact), one bounded page at a time.
 
-    Use this to get an overview of all available hyperspaces (named groups of 1 or more spaces).
-    Returns hyperspace_id, name, space_ids, and creation metadata for each hyperspace.
+    A hyperspace is a named group of 1 or more spaces. Returns a compact summary
+    per hyperspace — hyperspace_id, name, member space_ids, and validity flags —
+    ordered by hyperspace_id. For member status and the synthesized overview,
+    call get_hyperspace_details(hyperspace_id) for that specific hyperspace.
+
+    The response is a JSON object with the page plus continuation fields:
+    {total, offset, limit, returned, has_more, next_offset, items: [...]}.
+    When has_more is true, call again with offset=next_offset to get the rest.
+
+    Args:
+        offset: Number of hyperspaces to skip from the start of the ordered list (default 0).
     """
     codekb_service = CodeKBService.instance()
     results = codekb_service.list_hyperspaces()
-    return json.dumps(wrap_external_fields(results), default=str)
+    page = _paginate(
+        results, offset, _HYPERSPACE_SUMMARY_FIELDS, "hyperspace_id", "get_hyperspace_details"
+    )
+    return json.dumps(wrap_external_fields(page), default=str)
 
 
 @with_error_handling
