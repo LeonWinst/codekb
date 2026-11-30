@@ -16,6 +16,7 @@ These tests pin the fixes that keep such declarations distinct:
 import tempfile
 from pathlib import Path
 
+import pytest
 
 from src.analysis.code_analyzer import CodeAnalyzer
 from src.catalog.component_catalog import ComponentCatalog
@@ -343,6 +344,59 @@ def test_noncolliding_field_id_has_no_discriminator():
     _, comps = _analyze({"Foo.java": "class Foo {\n  int total;\n}\n"})
     total = next(c for c in comps if c.get_simple_name() == "total")
     assert DISAMBIG_SEP not in total.id
+
+
+@pytest.mark.parametrize(
+    "filename,source",
+    [
+        (
+            "Foo.java",
+            "class Foo {\n  int bar;\n  int bar() { return 1; }\n  int use() { return bar(); }\n}\n",
+        ),
+        (
+            "Foo.java",
+            "class Foo {\n  int bar() { return 1; }\n  int bar;\n  int use() { return bar(); }\n}\n",
+        ),
+        (
+            "Foo.kt",
+            "class Foo {\n    val bar: Int = 1\n    fun bar(): Int { return 2 }\n"
+            "    fun use(): Int { return bar() }\n}\n",
+        ),
+    ],
+    ids=["java-field-first", "java-method-first", "kotlin-val-first"],
+)
+def test_bare_call_resolves_to_method_not_same_named_field(filename, source):
+    catalog, comps = _analyze({filename: source})
+    use = next(c for c in comps if c.get_simple_name() == "use")
+    bar = next(c for c in comps if c.get_simple_name() == "bar" and c.type.value == "method")
+    assert _call_graph(catalog).get(use.id) == [bar.id]
+
+
+@pytest.mark.parametrize(
+    "filename,source,name",
+    [
+        ("m.py", "try:\n    FOO = 1\nexcept ImportError:\n    FOO = None\n", "FOO"),
+        ("m.py", "class C:\n    a = 1\n    a = 2\n", "a"),
+        ("a.js", "var x = 1;\nvar x = 2;\n", "x"),
+    ],
+    ids=["python-try-except", "python-class-attr", "js-var-redeclared"],
+)
+def test_variable_assigned_twice_keeps_one_plain_id(filename, source, name):
+    """No same-named function, so repeat assignments stay one component under the plain id."""
+    _, comps = _analyze({filename: source})
+    matches = [c for c in comps if c.get_simple_name() == name]
+    assert len(matches) == 1
+    assert DISAMBIG_SEP not in matches[0].id
+
+
+def test_field_assigned_twice_beside_method_gets_one_tagged_id():
+    _, comps = _analyze(
+        {"m.py": "class C:\n    bar = 1\n    bar = 2\n    def bar(self):\n        return 3\n"}
+    )
+    methods = [c for c in _methods(comps, "python") if c.get_simple_name() == "bar"]
+    props = [c for c in _properties(comps, "python") if c.get_simple_name() == "bar"]
+    assert len(methods) == 1 and DISAMBIG_SEP not in methods[0].id
+    assert [p.id for p in props] == [f"{methods[0].id}{DISAMBIG_SEP}variable"]
 
 
 _KOTLIN_ORDER_WITH_COMPANION = """

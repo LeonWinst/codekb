@@ -444,6 +444,9 @@ class CodeAnalyzer:
           (`val bar` / `fun bar()`) — the property-like member gets its kind as
           the discriminator (`bar#variable`), while a lone function keeps its id.
 
+        A group with no function in it (a variable assigned twice) is left to
+        the catalog's merge, as before.
+
         ``get_simple_name`` strips the ``#…`` discriminator, so call resolution
         still keys on the bare name. Non-colliding ids are untouched. An id used
         as a parent prefix is never rewritten, so a member nested under a
@@ -476,6 +479,10 @@ class CodeAnalyzer:
                 continue
 
             overloadable = [c for c in group if c.type in self._OVERLOADABLE]
+            # Variables alone are one symbol assigned more than once (try/except,
+            # if/else); keep the merge so their id stays stable.
+            if not overloadable:
+                continue
             used: set[str] = set()
             for comp in group:
                 # Never rewrite an id another component nests under.
@@ -487,6 +494,10 @@ class CodeAnalyzer:
                 if comp.type in self._OVERLOADABLE and len(overloadable) < 2:
                     continue
                 disc = self._collision_discriminator(comp)
+                if comp.type in self._PROPERTY_LIKE:
+                    # No counter: repeat assignments of one property still merge.
+                    comp.id = f"{comp.id}{DISAMBIG_SEP}{disc}"
+                    continue
                 # Guarantee uniqueness even if two members produce equal discriminators.
                 unique = disc
                 n = 1

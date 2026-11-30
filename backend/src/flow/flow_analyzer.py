@@ -76,6 +76,11 @@ logger = get_logger(__name__)
 # Languages where an unqualified call inside a class can name another member of it.
 _BARE_CALLS_REACH_MEMBERS = frozenset({"java", "csharp", "cpp", "kotlin", "dart", "c"})
 
+_CALLABLE_KINDS = frozenset(
+    {ComponentType.FUNCTION, ComponentType.METHOD, ComponentType.CONSTRUCTOR}
+)
+_VALUE_KINDS = frozenset({ComponentType.VARIABLE, ComponentType.CONSTANT})
+
 
 class FlowAnalyzer(IFlowAnalyzer):
     """
@@ -398,6 +403,8 @@ class FlowAnalyzer(IFlowAnalyzer):
         # `receiver.Method()` binds to one of these by name alone, since the
         # method lives on an unrelated static class, not the receiver's type.
         self._extension_methods_by_name: Dict[str, str] = {}
+        # Bare-name keys won by a variable/constant, so a same-scope function can take them over.
+        value_held_names: Dict[str, Component] = {}
 
         # Create the base lookup and collect the secondary indexes in one pass.
         for comp in components:
@@ -422,6 +429,19 @@ class FlowAnalyzer(IFlowAnalyzer):
             # ambiguous unqualified simple name.
             if simple_name not in component_lookup:
                 component_lookup[simple_name] = comp.id
+                if comp.type in _VALUE_KINDS:
+                    value_held_names[simple_name] = comp
+            elif comp.type in _CALLABLE_KINDS:
+                holder = value_held_names.get(simple_name)
+                # A field and a method sharing a name in one scope: a call means the method.
+                if (
+                    holder is not None
+                    and component_lookup[simple_name] == holder.id
+                    and holder.file_path == comp.file_path
+                    and holder.parent_component == comp.parent_component
+                ):
+                    component_lookup[simple_name] = comp.id
+                    del value_held_names[simple_name]
 
             if (
                 comp.type == ComponentType.CONSTRUCTOR
