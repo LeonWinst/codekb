@@ -18,6 +18,7 @@ from ...service.codekb_service import (
     zip_upload_enabled,
 )
 from ...core.logging_utils import get_logger
+from ...core.language_directive import MAX_LANGUAGE_SETTING_LENGTH
 from ...authz.startup import require_authorization
 from ...service.codekb_service import CodeKBService
 from ..auth import current_auth_context, require_current_user
@@ -52,6 +53,23 @@ class CreateSpaceRequest(BaseModel):
         default=False,
         description="Skip low business relevance components during AI summarization",
     )
+    overview_language: str | None = Field(
+        default=None,
+        max_length=MAX_LANGUAGE_SETTING_LENGTH,
+        description=(
+            "Optional lowercase language subtag (e.g. 'en', 'ja') for generated "
+            "Space Overview documents. Can be changed later through "
+            "POST /spaces/{id}/generate-overview; only its length is capped here."
+        ),
+    )
+    analysis_language: str | None = Field(
+        default=None,
+        max_length=MAX_LANGUAGE_SETTING_LENGTH,
+        description=(
+            "Optional lowercase language subtag (e.g. 'en', 'ja') for generated "
+            "analysis descriptions. Set once at creation; only its length is capped here."
+        ),
+    )
 
 
 class UploadUrlRequest(BaseModel):
@@ -74,6 +92,23 @@ class StartUploadAnalysisRequest(BaseModel):
     omit_low_business_relevance: bool = Field(
         default=False,
         description="Skip low business relevance components during AI summarization",
+    )
+    overview_language: str | None = Field(
+        default=None,
+        max_length=MAX_LANGUAGE_SETTING_LENGTH,
+        description=(
+            "Optional lowercase language subtag (e.g. 'en', 'ja') for generated "
+            "Space Overview documents. Can be changed later through "
+            "POST /spaces/{id}/generate-overview; only its length is capped here."
+        ),
+    )
+    analysis_language: str | None = Field(
+        default=None,
+        max_length=MAX_LANGUAGE_SETTING_LENGTH,
+        description=(
+            "Optional lowercase language subtag (e.g. 'en', 'ja') for generated "
+            "analysis descriptions. Set once at creation; only its length is capped here."
+        ),
     )
 
 
@@ -108,6 +143,8 @@ class SpaceDetail(BaseModel):
     component_count: int
     created_at: str | None = None
     created_by: str | None = None
+    overview_language: str | None = None
+    analysis_language: str | None = None
     version: str
     statistics: dict
     vector_count: int = 0
@@ -168,6 +205,8 @@ async def create_space(body: CreateSpaceRequest, request: Request) -> dict:
             created_by=user.email,
             actor_sub=user.sub,
             visibility=visibility,
+            overview_language=body.overview_language,
+            analysis_language=body.analysis_language,
         )
         return result
     except ServiceError as e:
@@ -208,6 +247,8 @@ async def start_upload_analysis(body: StartUploadAnalysisRequest, request: Reque
             omit_low_business_relevance=body.omit_low_business_relevance,
             created_by=user.email,
             actor_sub=user.sub,
+            overview_language=body.overview_language,
+            analysis_language=body.analysis_language,
         )
         return result
     except ServiceError as e:

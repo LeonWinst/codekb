@@ -21,6 +21,7 @@ from ..core.prompt_spotlighting import (
 )
 from ..core.bedrock_guardrail import GuardrailTarget, get_guardrail_kwargs
 from ..core.circuit_breaker import CircuitBreaker
+from ..core.language_directive import LanguageDirective, resolve_language_directive
 from ..core.llm_settings import (
     Workload,
     anthropic_request_fields,
@@ -159,12 +160,14 @@ class TopDownSummarizer:
         codekb_service: CodeKBService | None = None,
         on_progress: ProgressCallback | None = None,
         omit_low_business_relevance: bool = False,
+        language_directive: LanguageDirective | None = None,
     ):
         self.space_path = space_path
         self.space_id = space_id
         self.codekb_service = codekb_service or CodeKBService.instance()
         self.on_progress = on_progress
         self.omit_low_business_relevance = omit_low_business_relevance
+        self.language_directive = language_directive or resolve_language_directive(None)
         self.stats = {
             "total_analyzed": 0,
             "total_cached": 0,
@@ -335,7 +338,10 @@ class TopDownSummarizer:
         if token_budget <= 0:
             return 0
         total_words = int(token_budget / _TOKENS_PER_WORD * (1 - _TOKEN_SAFETY_MARGIN))
-        budget = total_words - _INSTRUCTION_OVERHEAD_WORDS
+        # The language instruction (empty for the default language) is part of
+        # the fixed prompt too.
+        language_words = len(self.language_directive.description_instruction_line().split())
+        budget = total_words - _INSTRUCTION_OVERHEAD_WORDS - language_words
         if budget <= 0:
             logger.warning(
                 f"summarization.input_token_budget ({token_budget}) is too small: it "
@@ -514,7 +520,13 @@ class TopDownSummarizer:
         some ids. Valid JSON is always OK even if the model stopped at max_tokens
         on a boundary — we got usable descriptions.
         """
-        response, stop_reason = self._call_bedrock(_DESCRIPTION_PROMPT, call_graph_data)
+        prompt = _DESCRIPTION_PROMPT
+        # Only the description values are written in the space's language; the
+        # JSON keys (function IDs) must stay exact. Empty for the default language.
+        language_instruction = self.language_directive.description_instruction_line()
+        if language_instruction:
+            prompt += "\n\n" + language_instruction
+        response, stop_reason = self._call_bedrock(prompt, call_graph_data)
         try:
             json_str = response.strip()
             if "```json" in json_str:
