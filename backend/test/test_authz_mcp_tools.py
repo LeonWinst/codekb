@@ -55,7 +55,8 @@ def test_tool_denies_unreadable_space():
 def test_tool_allows_readable_space():
     svc = MagicMock()
     svc.read_status.return_value = {"space_id": "s1", "visibility": "private"}
-    svc.find_component.return_value = {"name": "foo", "type": "function"}
+    svc.find_component.return_value = {"id": "s1::foo", "name": "foo", "type": "function"}
+    svc.get_vector_description.return_value = None
     stack, svc, _ = _env(
         svc=svc, extra={"src.mcp.tools.common.repo_access.can_read": {"return_value": None}}
     )
@@ -84,7 +85,8 @@ def test_tool_expired_token_names_the_page():
 
 def test_switch_off_is_a_noop():
     svc = MagicMock()
-    svc.find_component.return_value = {"name": "foo", "type": "function"}
+    svc.find_component.return_value = {"id": "s1::foo", "name": "foo", "type": "function"}
+    svc.get_vector_description.return_value = None
     with (
         patch("src.mcp.tools.common.require_authorization", return_value=False),
         patch("src.service.codekb_service.CodeKBService.instance", return_value=svc),
