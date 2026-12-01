@@ -424,10 +424,8 @@ class CodeAnalyzer:
     # these are what collides with a same-named function in one class.
     _PROPERTY_LIKE = frozenset({ComponentType.VARIABLE, ComponentType.CONSTANT})
 
-    # Leaf kinds whose id this routine may rewrite. All are leaves — nothing
-    # chains a child onto them as a parent prefix — EXCEPT a variable/constant a
-    # parser nests members under (e.g. a JS object literal assigned to a const).
-    # The parent-id guard in _disambiguate_colliding_ids protects those.
+    # Kinds whose id this routine may rewrite. A variable/constant can be a parent
+    # (a JS object literal assigned to a const); the parent-id guard protects those.
     _DISAMBIGUATABLE = _OVERLOADABLE | _PROPERTY_LIKE
 
     def _disambiguate_colliding_ids(self, components: List["Component"]) -> None:
@@ -440,18 +438,18 @@ class CodeAnalyzer:
 
         - function overloads (`Save(User)` / `Save(User,bool)`) — each colliding
           id gets a short hash of its normalized signature (`Save#a1b2`);
-        - a property/field and a function of the same name in one class
+        - a property/field and a single function of the same name in one class
           (`val bar` / `fun bar()`) — the property-like member gets its kind as
-          the discriminator (`bar#variable`), while a lone function keeps its id.
+          the discriminator (`bar#variable`), while the function keeps its id.
 
-        A group with no function in it (a variable assigned twice) is left to
-        the catalog's merge, as before.
+        Beside two or more overloads, the overloads take signature hashes and
+        the property keeps its id. A group with no function in it (a variable
+        assigned twice) is left to the catalog's merge, as before.
 
         ``get_simple_name`` strips the ``#…`` discriminator, so call resolution
-        still keys on the bare name. Non-colliding ids are untouched. An id used
-        as a parent prefix is never rewritten, so a member nested under a
-        colliding id (e.g. a JS object-literal method under a const) is not
-        orphaned.
+        still keys on the bare name. Non-colliding ids are untouched. A property
+        whose id is a parent prefix (e.g. a JS object literal assigned to a
+        const) is never rewritten, so its members are not orphaned.
 
         Cross-file and cross-class collisions cannot occur under V2: the id
         already carries the path-hashed file prefix and the enclosing-class
@@ -485,19 +483,17 @@ class CodeAnalyzer:
                 continue
             used: set[str] = set()
             for comp in group:
-                # Never rewrite an id another component nests under.
-                if comp.id in parent_ids:
+                if comp.type in self._PROPERTY_LIKE:
+                    # Tag only against a lone function: overloads take hashes, so the
+                    # property keeps its id. Never rewrite an id a child nests under.
+                    if len(overloadable) == 1 and comp.id not in parent_ids:
+                        # No counter: repeat assignments of one property still merge.
+                        comp.id = f"{comp.id}{DISAMBIG_SEP}{self._collision_discriminator(comp)}"
                     continue
-                # A lone function colliding only with a property keeps its id, so
-                # the usual call target stays stable and the property carries the
-                # discriminator. Multiple overloads still each get one.
-                if comp.type in self._OVERLOADABLE and len(overloadable) < 2:
+                # A lone function keeps its id; overloads each get a signature hash.
+                if len(overloadable) < 2:
                     continue
                 disc = self._collision_discriminator(comp)
-                if comp.type in self._PROPERTY_LIKE:
-                    # No counter: repeat assignments of one property still merge.
-                    comp.id = f"{comp.id}{DISAMBIG_SEP}{disc}"
-                    continue
                 # Guarantee uniqueness even if two members produce equal discriminators.
                 unique = disc
                 n = 1

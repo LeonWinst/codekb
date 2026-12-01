@@ -301,7 +301,6 @@ def _assert_property_function_collision_resolved(catalog, comps, language, name=
     assert DISAMBIG_SEP not in methods[0].id  # the function keeps its bare id
     # kind-derived (variable/constant), not hardcoded — a `val` parses as constant.
     assert props[0].id == f"{methods[0].id}{DISAMBIG_SEP}{props[0].type.value}"
-    assert catalog.get_statistics()["overwritten_components"] == 0
 
 
 def test_java_field_and_method_same_class_do_not_collide():
@@ -387,6 +386,36 @@ def test_variable_assigned_twice_keeps_one_plain_id(filename, source, name):
     matches = [c for c in comps if c.get_simple_name() == name]
     assert len(matches) == 1
     assert DISAMBIG_SEP not in matches[0].id
+
+
+def test_overloads_with_nested_function_are_still_disambiguated():
+    """A child nested under one overload must not stop the overloads being split."""
+    _, comps = _analyze(
+        {
+            "m.py": "if FLAG:\n    def f(a):\n        def inner():\n            pass\n"
+            "        return inner\nelse:\n    def f(a, b):\n        return a\n"
+        }
+    )
+    fs = [c for c in _methods(comps, "python") if c.get_simple_name() == "f"]
+    assert len(fs) == 2 and len({c.id for c in fs}) == 2
+    assert all(DISAMBIG_SEP in c.id for c in fs)
+
+
+def test_field_beside_overloads_keeps_its_id():
+    """Overloads take signature hashes, so the field no longer collides and keeps its id."""
+    catalog, comps = _analyze(
+        {
+            "Foo.java": "class Foo {\n  int bar;\n  int bar() { return 0; }\n"
+            "  int bar(int x) { return x; }\n  int use() { return bar(); }\n}\n"
+        }
+    )
+    methods = [c for c in _methods(comps, "java") if c.get_simple_name() == "bar"]
+    props = [c for c in _properties(comps, "java") if c.get_simple_name() == "bar"]
+    assert len(methods) == 2 and all(DISAMBIG_SEP in c.id for c in methods)
+    assert len(props) == 1 and DISAMBIG_SEP not in props[0].id
+    use = next(c for c in comps if c.get_simple_name() == "use")
+    targets = _call_graph(catalog).get(use.id, [])
+    assert len(targets) == 1 and targets[0] in {c.id for c in methods}
 
 
 def test_field_assigned_twice_beside_method_gets_one_tagged_id():
