@@ -51,6 +51,11 @@ infrastructure together.
   Companion members now carry the companion's name in the id
   (`Order.Companion.create`, or `Shop.Factory.open` for a named companion), and
   calls such as `Order.empty()` still resolve. V2 spaces only.
+- A field or property and a method with the same name in one class shared an
+  id, so one was lost along with its source, calls, and description. The
+  field now gets its kind as a suffix (`Foo.bar#variable`, `Foo.BAR#constant`)
+  while the method keeps its id, and a bare call `bar()` resolves to the
+  method. V2 spaces only.
 - Summarization retry and batch-packing edge cases, including identical
   oversized prompts being re-sent.
 
