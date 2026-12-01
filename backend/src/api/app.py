@@ -131,6 +131,10 @@ app = FastAPI(
     docs_url=None,
     redoc_url=None,
     openapi_url=None,
+    # CodeKB sets up its own OpenTelemetry log export (core.observability) and
+    # does no tracing. FastAPI's built-in telemetry would otherwise export spans
+    # whose url.query carries OAuth codes, and records that skip log redaction.
+    telemetry={"tracing": False, "metrics": False, "logs": False, "auto_configure": False},
 )
 
 
@@ -174,6 +178,18 @@ async def pipeline_capacity_exception_handler(request: Request, exc: PipelineCap
     )
 
 
+# Query parameters that carry OAuth codes or tokens; masked in the request log.
+_SENSITIVE_QUERY_PARAMS = frozenset({"code", "state", "token", "access_token", "id_token"})
+
+
+def _loggable_query(request: Request) -> dict[str, str]:
+    """Query parameters for the request log, with OAuth codes and tokens masked."""
+    return {
+        key: "<redacted>" if key.lower() in _SENSITIVE_QUERY_PARAMS else value
+        for key, value in request.query_params.items()
+    }
+
+
 def _route_template(request: Request) -> str | None:
     """Matched route template. Absent for 404s and for the /mcp mount."""
     return getattr(request.scope.get("route"), "path_format", None)
@@ -204,7 +220,7 @@ async def log_requests(request: Request, call_next):
             "→ %s %s\n  query=%s\n  headers=%s\n  body=%s",
             request.method,
             request.url.path,
-            dict(request.query_params),
+            _loggable_query(request),
             safe_headers,
             "<redacted>" if sensitive_body else (format_payload(body) if body else "(empty)"),
         )
