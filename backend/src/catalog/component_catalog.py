@@ -42,10 +42,6 @@ class ComponentCatalog(IComponentRepository):
         self._type_index: Dict[ComponentType, Set[str]] = {}  # type -> component_ids
         self._file_index: Dict[Path, Set[str]] = {}  # file -> component_ids
         self._business_analyzer = business_analyzer
-        # Number of components silently replaced by a later component with the
-        # same id (id collisions / data loss). Surfaced in statistics so these
-        # are observable instead of only a log line.
-        self._overwritten_count = 0
 
     def add_component(self, component: Component) -> None:
         """
@@ -88,7 +84,6 @@ class ComponentCatalog(IComponentRepository):
                         f"C/C++ merge: definition supersedes earlier declaration for {component.id}"
                     )
                 else:
-                    self._overwritten_count += 1
                     logger.warning(f"Component already exists, updating: {component.id}")
 
             # Analyze business behavior if analyzer is available
@@ -218,10 +213,6 @@ class ComponentCatalog(IComponentRepository):
         self._name_index.clear()
         self._type_index.clear()
         self._file_index.clear()
-        # Reset the overwrite tally too, so a catalog reused across runs
-        # (analyze_directory calls clear() at the start of each run) reports the
-        # current run's collisions, not an accumulated total.
-        self._overwritten_count = 0
         logger.info("Component catalog cleared")
 
     def get_component_count(self) -> int:
@@ -245,7 +236,6 @@ class ComponentCatalog(IComponentRepository):
             "components_by_type": {},
             "components_by_language": {},
             "files_analyzed": len(self._file_index),
-            "overwritten_components": self._overwritten_count,
         }
 
         # Count by type
