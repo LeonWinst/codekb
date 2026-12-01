@@ -355,6 +355,14 @@ def validate_git_url(git_url: str) -> str:
     if not parts.netloc:
         raise ServiceError("git_url must include a host.")
 
+    # urlparse ends the authority at the first "/", "?" or "#"; git's ssh parser
+    # ends it only at the first "/". Require both views to agree, or
+    # "ssh://git@github.com?@evil/..." passes as github.com while ssh connects
+    # to evil.
+    _, separator, after_scheme = candidate.partition("://")
+    if not separator or after_scheme.split("/", 1)[0] != parts.netloc:
+        raise ServiceError("git_url has an invalid host.")
+
     # Git percent-decodes the user name and host before connecting; urlparse
     # does not, so an encoded "@" or "/" would let the two disagree on the host.
     if "%" in parts.netloc:

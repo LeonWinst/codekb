@@ -150,6 +150,41 @@ class TestRejectsMalformedHost:
         with pytest.raises(ServiceError, match="invalid host"):
             validate_git_url("ssh://[github.com]/org/repo")
 
+
+class TestRejectsAuthorityMismatch:
+    """urlparse ends the authority at "/", "?" or "#"; git's ssh parser only at "/".
+
+    ssh then splits user from host at the last "@", so a "?" or "#" before a
+    second "@" makes urlparse see the allowlisted host while ssh connects to
+    the one after it.
+    """
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "ssh://git@github.com?@evil.example.net/org/repo",
+            "ssh://git@github.com#@evil.example.net/org/repo",
+            "https://github.com?@evil.example.net/org/repo",
+            "https://github.com#@evil.example.net/org/repo",
+            # urlparse silently drops tab/CR/LF, so its authority differs from git's.
+            "ssh://git@evil.example.net\t@github.com/org/repo",
+        ],
+    )
+    def test_rejected(self, url):
+        with pytest.raises(ServiceError, match="invalid host"):
+            validate_git_url(url)
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "https://github.com",
+            "https://github.com/org/repo.git?ref=main",
+            "ssh://git@github.com:22/org/repo.git",
+        ],
+    )
+    def test_query_or_port_after_the_authority_still_allowed(self, url):
+        assert validate_git_url(url) == url
+
     @pytest.mark.parametrize("url", ["", "   ", None])
     def test_empty(self, url):
         with pytest.raises(ServiceError, match="required"):
