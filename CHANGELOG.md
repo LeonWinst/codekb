@@ -13,6 +13,15 @@ infrastructure together.
      below (omit any that are empty). On release, rename this section to the new
      version with a date and start a fresh Unreleased section. -->
 
+### Changed
+
+- Summarization, business-context extraction and the LLM startup check call
+  Bedrock through the Converse API, so switching `CODEKB_SUMMARIZATION_MODEL_ID`
+  or `CODEKB_BUSINESS_CONTEXT_MODEL_ID` between Converse-compatible model
+  families needs no code change (#188). Token reports for summarization and
+  business context no longer break out thinking tokens; they stay counted in
+  output.
+
 ## [1.2.0] - 2026-12-01
 
 ### Added
