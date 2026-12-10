@@ -21,6 +21,9 @@ infrastructure together.
   families needs no code change (#188). Token reports for summarization and
   business context no longer break out thinking tokens; they stay counted in
   output.
+- The IAM statement that requires the guardrail on generation now covers every
+  Bedrock model except the Titan embedding model, so a model family added to the
+  allow statement is guarded too.
 
 ## [1.2.0] - 2026-12-01
 

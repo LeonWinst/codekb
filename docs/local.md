@@ -134,7 +134,8 @@ profiles and Titan Text Embeddings V2; `ApplyGuardrail`; writes to the log group
 and `GenerateDataKey`, `Decrypt` and `DescribeKey` on the KMS key. It also denies any model call
 that doesn't carry the guardrail. A different model family needs its
 foundation-model ARN (and its inference-profile ARN, if you call it through one)
-in the allow statement.
+in the allow statement; the deny statement already covers every model except the
+embedding model.
 
 If you sign in through IAM Identity Center, you can't attach the policy to your
 `AWSReservedSSO_*` role. Ask an administrator to add it to your permission set.
