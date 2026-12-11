@@ -13,6 +13,11 @@ infrastructure together.
      below (omit any that are empty). On release, rename this section to the new
      version with a date and start a fresh Unreleased section. -->
 
+### Added
+
+- Korean UI (`ko`) in the language switcher, and Korean as an output language
+  for generated descriptions and the Space Overview.
+
 ### Changed
 
 - Summarization, business-context extraction and the LLM startup check call
